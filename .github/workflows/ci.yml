@@ -1,0 +1,161 @@
+name: CI
+
+# WHEN does this run?
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch: # "Run workflow" button, handy for interview demos
+
+# Least privilege: the default GITHUB_TOKEN can only read repo contents.
+permissions:
+  contents: read
+
+# Cancel superseded runs on the same branch/PR so free minutes are not wasted.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: '22'
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # Stage 1: Code quality (runs in parallel with Stage 2)
+  # ---------------------------------------------------------------------------
+  quality:
+    name: 1 - Code quality (lint, format, types)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm' # caches ~/.npm, keyed on package-lock.json
+
+      - name: Install dependencies (clean, lockfile-exact)
+        run: npm ci
+
+      - name: ESLint
+        run: npm run lint
+
+      - name: Prettier format check
+        run: npm run format:check
+
+      - name: TypeScript type check
+        run: npm run typecheck
+
+  # ---------------------------------------------------------------------------
+  # Stage 2: Security (runs in parallel with Stage 1)
+  # ---------------------------------------------------------------------------
+  security:
+    name: 2 - Security (audit, dependency review)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts # no install scripts needed to audit
+
+      # Fails the job on HIGH or CRITICAL advisories.
+      # Dev-only tooling is included; add --omit=dev to audit only what ships.
+      - name: npm audit (high and above)
+        run: npm audit --audit-level=high
+
+      # Verifies registry signatures / provenance of installed packages.
+      - name: Verify package signatures
+        run: npm audit signatures
+
+  # Free on public repos (private repos need GitHub Advanced Security).
+  # Compares dependencies between the PR and its base branch.
+  dependency-review:
+    name: 2b - Dependency review (PRs only)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/dependency-review-action@v4
+        with:
+          fail-on-severity: high
+
+  # ---------------------------------------------------------------------------
+  # Stage 3: Tests (starts only after Stage 1 passes: fail fast)
+  # ---------------------------------------------------------------------------
+  test:
+    name: 3 - Unit and component tests
+    needs: [quality]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Also enforces the coverage thresholds set in vite.config.ts.
+      - name: Run tests with coverage
+        run: npm run test:coverage
+
+      - name: Show coverage summary in the run page
+        if: always()
+        run: |
+          if [ -f coverage/coverage-summary.json ]; then
+            echo "### Coverage" >> "$GITHUB_STEP_SUMMARY"
+            echo '```json' >> "$GITHUB_STEP_SUMMARY"
+            cat coverage/coverage-summary.json >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload coverage report
+        if: always() # keep the report even when tests fail
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: coverage/
+          retention-days: 7
+          if-no-files-found: warn
+
+  # ---------------------------------------------------------------------------
+  # Stage 4: Build and artifact (only after ALL gates pass)
+  # ---------------------------------------------------------------------------
+  build:
+    name: 4 - Build and upload artifact
+    needs: [quality, security, test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Production build
+        run: npm run build
+
+      - name: Upload dist artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ github.sha }}
+          path: dist/
+          retention-days: 7
+          if-no-files-found: error # an empty build must fail the job

@@ -16,13 +16,13 @@ push / PR to main / manual
          [4 build + upload dist]
 ```
 
-| Job               | Runs when                          | Blocks                  |
-| ----------------- | ---------------------------------- | ----------------------- |
-| quality           | immediately                        | test, build             |
-| security          | immediately (parallel with quality) | build                   |
-| dependency-review | PRs only, immediately              | PR merge (if required)  |
-| test              | after quality (`needs`)            | build                   |
-| build             | after quality, security and test   | nothing (final)         |
+| Job               | Runs when                           | Blocks                 |
+| ----------------- | ----------------------------------- | ---------------------- |
+| quality           | immediately                         | test, build            |
+| security          | immediately (parallel with quality) | build                  |
+| dependency-review | PRs only, immediately               | PR merge (if required) |
+| test              | after quality (`needs`)             | build                  |
+| build             | after quality, security and test    | nothing (final)        |
 
 ## 2. Why each stage exists
 
@@ -59,17 +59,17 @@ push / PR to main / manual
 5. **Download artifacts.** The `coverage-report` artifact (uploaded even on failure via `if: always()`) shows which files are uncovered.
 6. **Common stage-specific causes:**
 
-| Stage            | Typical failure                    | Fix                                                                 |
-| ---------------- | ---------------------------------- | ------------------------------------------------------------------- |
-| quality          | `Code style issues found` (Prettier) | Run `npm run format` and commit                                     |
-| quality          | `no-unused-vars` / hooks rule      | Remove the variable or fix the dependency array                     |
-| quality          | TS error                           | Fix types, do not add `any` to silence it                           |
-| any              | `npm ci` fails: lockfile out of sync | Run `npm install` locally and commit `package-lock.json`            |
-| security         | `found N high severity vulnerabilities` | `npm audit fix`, bump the package, or use `overrides`; document any accepted risk |
-| test             | Coverage threshold not met         | Add tests, do not lower the threshold casually                      |
-| test             | Flaky test (passes locally)        | Await async UI with `findBy*` / `waitFor`, avoid real timers/time   |
-| build            | Module not found                   | Check import path casing (Linux is case-sensitive)                  |
-| build            | `if-no-files-found: error`         | Build produced no `dist/`; check the build step output              |
+| Stage    | Typical failure                         | Fix                                                                               |
+| -------- | --------------------------------------- | --------------------------------------------------------------------------------- |
+| quality  | `Code style issues found` (Prettier)    | Run `npm run format` and commit                                                   |
+| quality  | `no-unused-vars` / hooks rule           | Remove the variable or fix the dependency array                                   |
+| quality  | TS error                                | Fix types, do not add `any` to silence it                                         |
+| any      | `npm ci` fails: lockfile out of sync    | Run `npm install` locally and commit `package-lock.json`                          |
+| security | `found N high severity vulnerabilities` | `npm audit fix`, bump the package, or use `overrides`; document any accepted risk |
+| test     | Coverage threshold not met              | Add tests, do not lower the threshold casually                                    |
+| test     | Flaky test (passes locally)             | Await async UI with `findBy*` / `waitFor`, avoid real timers/time                 |
+| build    | Module not found                        | Check import path casing (Linux is case-sensitive)                                |
+| build    | `if-no-files-found: error`              | Build produced no `dist/`; check the build step output                            |
 
 ## 6. Common interview questions and answers
 
